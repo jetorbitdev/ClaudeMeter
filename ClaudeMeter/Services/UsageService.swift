@@ -113,8 +113,13 @@ actor UsageService: UsageServiceProtocol {
                 lastError = error
                 let delay = pow(Constants.Network.backoffBase, Double(attempt))
                 try await Task.sleep(for: .seconds(delay))
+            } catch let error as URLError where error.code == .cancelled {
+                throw CancellationError()
+            } catch is CancellationError {
+                throw CancellationError()
             } catch {
-                Self.logger.error("API request failed: \(error.localizedDescription)")
+                // Error descriptions carry no secrets; keep them readable in Console.
+                Self.logger.error("API request failed: \(String(describing: error), privacy: .public)")
                 throw AppError.networkError(error as? NetworkError ?? .invalidResponse)
             }
         }

@@ -21,6 +21,8 @@ final class AppModel {
     var errorMessage: String?
     var isSetupComplete: Bool = false
     var isReady: Bool = false
+    /// Browsers offered in the "Import from Browser" menu.
+    var importableBrowsers: [SessionImportBrowser] = []
 
     // MARK: - Dependencies
 
@@ -112,6 +114,8 @@ final class AppModel {
                 usageData: data,
                 settings: settings
             )
+        } catch is CancellationError {
+            // A refresh superseded by a newer one is not a failure worth showing.
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -137,6 +141,99 @@ final class AppModel {
             return false
         }
 
+        try await saveValidatedSessionKey(sessionKey)
+        return true
+    }
+
+    func refreshImportableBrowsers() async {
+        importableBrowsers = await sessionKeyImportService.availableBrowsers()
+    }
+
+    /// Imports a Claude session from one browser, or from every browser when `browser` is nil.
+    ///
+    /// Every session found is checked with Claude before it is saved, so a signed-out
+    /// session left in one browser (or profile) no longer hides a working one in another.
+    func importAndSaveSessionKey(from browser: SessionImportBrowser? = nil) async throws -> ImportedSessionKey {
+        let browsers: [SessionImportBrowser]
+        if let browser {
+            browsers = [browser]
+        } else {
+            browsers = await sessionKeyImportService.availableBrowsers()
+            importableBrowsers = browsers
+        }
+
+        var lookupErrors: [SessionKeyImportError] = []
+        var rejectedSources: [String] = []
+        var networkError: Error?
+
+        for candidateBrowser in browsers {
+            let candidates: [ImportedSessionKey]
+            do {
+                candidates = try await sessionKeyImportService.sessionKeyCandidates(in: candidateBrowser)
+            } catch let error as SessionKeyImportError {
+                lookupErrors.append(error)
+                continue
+            } catch {
+                lookupErrors.append(.accessDenied)
+                continue
+            }
+
+            for candidate in candidates {
+                guard let sessionKey = try? SessionKey(candidate.value) else { continue }
+                do {
+                    if try await usageService.validateSessionKey(sessionKey) {
+                        try await saveValidatedSessionKey(sessionKey)
+                        return candidate
+                    }
+                    rejectedSources.append(candidate.sourceDescription)
+                } catch let error as AppError {
+                    throw error
+                } catch {
+                    // Offline or Claude unreachable: keep looking, report it if nothing works.
+                    networkError = networkError ?? error
+                }
+            }
+        }
+
+        if let networkError {
+            throw networkError
+        }
+        throw Self.importFailure(
+            requestedBrowser: browser,
+            rejectedSources: rejectedSources,
+            lookupErrors: lookupErrors
+        )
+    }
+
+    /// Picks the error that tells the user the most about why nothing was imported.
+    nonisolated static func importFailure(
+        requestedBrowser: SessionImportBrowser?,
+        rejectedSources: [String],
+        lookupErrors: [SessionKeyImportError]
+    ) -> SessionKeyImportError {
+        if !rejectedSources.isEmpty {
+            return .expiredBrowserSessions(rejectedSources)
+        }
+        // Full Disk Access first: it is the one fix that unblocks Chrome, Edge, Brave and Firefox.
+        for error in lookupErrors {
+            if case .fullDiskAccessRequired = error { return error }
+        }
+        for error in lookupErrors {
+            if case .browserKeychainAccessDenied = error { return error }
+        }
+        if lookupErrors.contains(.safariAccessDenied) {
+            return .safariAccessDenied
+        }
+        if lookupErrors.contains(.accessDenied) {
+            return .accessDenied
+        }
+        if let requestedBrowser {
+            return .noSessionKeyFoundInBrowser(requestedBrowser.displayName)
+        }
+        return .noSessionKeyFound
+    }
+
+    private func saveValidatedSessionKey(_ sessionKey: SessionKey) async throws {
         let organizations = try await usageService.fetchOrganizations(sessionKey: sessionKey)
         guard let firstOrg = organizations.first,
               let orgUUID = firstOrg.organizationUUID else {
@@ -151,19 +248,6 @@ final class AppModel {
 
         await refreshUsage(forceRefresh: true)
         startRefreshLoop()
-
-        return true
-    }
-
-    func importAndSaveSessionKey() async throws -> ImportedSessionKey {
-        let imported = try await sessionKeyImportService.importSessionKey()
-        let isValid = try await validateAndSaveSessionKey(imported.value)
-
-        guard isValid else {
-            throw SessionKeyImportError.invalidImportedSessionKey
-        }
-
-        return imported
     }
 
     func clearSessionKey() async throws {

@@ -128,13 +128,36 @@ struct SettingsView: View {
                 .controlSize(.small)
                 .disabled(sessionKey.isEmpty || isSessionKeyBusy)
 
-                Button("Import from Browser") {
+                Menu {
+                    Button("All Browsers") {
+                        Task {
+                            await importAndSaveSessionKey(from: nil)
+                        }
+                    }
+
+                    if !appModel.importableBrowsers.isEmpty {
+                        Divider()
+
+                        ForEach(appModel.importableBrowsers) { browser in
+                            Button(browser.displayName) {
+                                Task {
+                                    await importAndSaveSessionKey(from: browser)
+                                }
+                            }
+                        }
+                    }
+                } label: {
+                    Text("Import from Browser")
+                } primaryAction: {
                     Task {
-                        await importAndSaveSessionKey()
+                        await importAndSaveSessionKey(from: nil)
                     }
                 }
+                .menuStyle(.button)
+                .fixedSize()
                 .controlSize(.small)
                 .disabled(isSessionKeyBusy)
+                .help("Click to search every browser, or pick one such as Google Chrome from the arrow")
 
                 if isSessionKeyBusy {
                     ProgressView()
@@ -553,6 +576,7 @@ struct SettingsView: View {
         Task { @MainActor in
             sessionKey = await appModel.loadSessionKey() ?? ""
             await updateNotificationStatus()
+            await appModel.refreshImportableBrowsers()
         }
     }
 
@@ -612,14 +636,14 @@ struct SettingsView: View {
     }
 
     @MainActor
-    private func importAndSaveSessionKey() async {
+    private func importAndSaveSessionKey(from browser: SessionImportBrowser?) async {
         isImportingSessionKey = true
         sessionKeyValidationMessage = nil
         offersFullDiskAccessSettings = false
         hasSessionKeyValidationSucceeded = false
 
         do {
-            let imported = try await appModel.importAndSaveSessionKey()
+            let imported = try await appModel.importAndSaveSessionKey(from: browser)
             sessionKey = imported.value
             sessionKeyValidationMessage = "Imported from \(imported.sourceDescription)"
             hasSessionKeyValidationSucceeded = true

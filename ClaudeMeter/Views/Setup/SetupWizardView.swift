@@ -10,6 +10,8 @@ struct SetupWizardView: View {
     @State private var errorMessage: String?
     @State private var offersFullDiskAccessSettings: Bool = false
     @State private var hasValidationSucceeded: Bool = false
+    /// `nil` searches every browser.
+    @State private var selectedBrowserID: String?
 
     var body: some View {
         VStack(spacing: 22) {
@@ -49,6 +51,20 @@ struct SetupWizardView: View {
                 Text("Import from a browser signed in to claude.ai, or paste your session")
                     .font(.caption)
                     .foregroundColor(.secondary)
+
+                if !appModel.importableBrowsers.isEmpty {
+                    Picker("Import from", selection: $selectedBrowserID) {
+                        Text("All Browsers").tag(String?.none)
+                        Divider()
+                        ForEach(appModel.importableBrowsers) { browser in
+                            Text(browser.displayName).tag(Optional(browser.id))
+                        }
+                    }
+                    .pickerStyle(.menu)
+                    .controlSize(.small)
+                    .disabled(isBusy)
+                    .accessibilityHint("Choose which browser to import your Claude session from")
+                }
 
                 // Format validation indicator
                 if !sessionKeyInput.isEmpty {
@@ -151,8 +167,11 @@ struct SetupWizardView: View {
             .padding(.horizontal, 32)
             .padding(.bottom, 32)
         }
-        .frame(width: 370, height: 460)
+        .frame(width: 370, height: 490)
         .background(Color(nsColor: .windowBackgroundColor))
+        .task {
+            await appModel.refreshImportableBrowsers()
+        }
     }
     // MARK: - Validation
 
@@ -174,7 +193,8 @@ struct SetupWizardView: View {
         hasValidationSucceeded = false
 
         do {
-            let imported = try await appModel.importAndSaveSessionKey()
+            let browser = appModel.importableBrowsers.first { $0.id == selectedBrowserID }
+            let imported = try await appModel.importAndSaveSessionKey(from: browser)
             sessionKeyInput = imported.value
             hasValidationSucceeded = true
         } catch let error as SessionKeyImportError {

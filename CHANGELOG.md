@@ -5,6 +5,24 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Choose which browser to import from, such as Google Chrome, in the setup wizard and Settings
+- Import from the Claude desktop app when no browser holds a session
+- Show the Chrome profile name (for example "Google Chrome (Work)") after an import
+
+### Fixed
+
+- Detect Google Chrome sessions when another browser, or another Chrome profile, holds a signed-out session: every session found is now checked with Claude before one is saved
+- Keep reading the other Chrome profiles when one profile's cookie database cannot be read
+- Ask for Chrome Safe Storage access once per import, not once per profile, after it is declined
+- Read Chrome cookie databases left in idle WAL mode and skip partitioned cookies, by updating SweetCookieKit to 0.6.1
+- Show usage again when Claude sends reset times without fractional seconds (for example `2026-01-01T00:00:00Z`), which made every refresh fail with "Server returned invalid response"
+- Stop showing an error when a refresh is cancelled because a newer one started
+- List Google Chrome, Edge, Brave and Firefox in "Import from Browser" when macOS privacy protection hides their data, and explain that ClaudeMeter needs Full Disk Access instead of reporting no session
+
 ## [1.4.0] - 2026-05-19
 
 ### Added

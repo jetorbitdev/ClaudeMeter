@@ -513,7 +513,7 @@
 			repositoryURL = "https://github.com/steipete/SweetCookieKit";
 			requirement = {
 				kind = upToNextMajorVersion;
-				minimumVersion = 0.4.1;
+				minimumVersion = 0.6.1;
 			};
 		};
 /* End XCRemoteSwiftPackageReference section */
