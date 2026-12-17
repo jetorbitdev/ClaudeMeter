@@ -6,11 +6,66 @@ import SweetCookieKit
 protocol BrowserCookieReading: Sendable {
     func stores(for browser: Browser) -> [BrowserCookieStore]
     func records(matching query: BrowserCookieQuery, in store: BrowserCookieStore) throws -> [BrowserCookieRecord]
+    /// True when the browser keeps data on this Mac that macOS privacy protection
+    /// (Full Disk Access) stops ClaudeMeter from listing, so `stores(for:)` comes back empty.
+    func isBlockedByPrivacyProtection(_ browser: Browser) -> Bool
 }
 
 extension BrowserCookieClient: BrowserCookieReading {
     func records(matching query: BrowserCookieQuery, in store: BrowserCookieStore) throws -> [BrowserCookieRecord] {
         try records(matching: query, in: store, logger: nil)
+    }
+
+    func isBlockedByPrivacyProtection(_ browser: Browser) -> Bool {
+        BrowserDataProtection
+            .dataRoots(for: browser, homeDirectories: configuration.homeDirectories)
+            .contains(where: BrowserDataProtection.isBlocked)
+    }
+}
+
+/// Detects browser data folders that exist but that macOS will not let ClaudeMeter list.
+///
+/// Recent macOS releases protect the data of Chrome, Edge, Brave and Firefox like Safari's:
+/// without Full Disk Access the folder can be seen but not opened, and SweetCookieKit
+/// silently reports no cookie stores.
+enum BrowserDataProtection {
+    static func dataRoots(for browser: Browser, homeDirectories: [URL]) -> [URL] {
+        if browser.usesChromiumProfileStore {
+            return ChromiumProfileLocator.roots(for: [browser], homeDirectories: homeDirectories).map(\.url)
+        }
+        if browser == .firefox {
+            return homeDirectories.map {
+                $0.appendingPathComponent("Library/Application Support/Firefox/Profiles", isDirectory: true)
+            }
+        }
+        return []
+    }
+
+    static func isBlocked(_ directory: URL) -> Bool {
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: directory.path, isDirectory: &isDirectory),
+              isDirectory.boolValue else {
+            return false
+        }
+        do {
+            _ = try FileManager.default.contentsOfDirectory(atPath: directory.path)
+            return false
+        } catch {
+            return isPermissionError(error as NSError)
+        }
+    }
+
+    static func isPermissionError(_ error: NSError) -> Bool {
+        if error.domain == NSCocoaErrorDomain, error.code == NSFileReadNoPermissionError {
+            return true
+        }
+        if error.domain == NSPOSIXErrorDomain, error.code == Int(EPERM) || error.code == Int(EACCES) {
+            return true
+        }
+        if let underlying = error.userInfo[NSUnderlyingErrorKey] as? NSError {
+            return isPermissionError(underlying)
+        }
+        return false
     }
 }
 
@@ -37,8 +92,10 @@ actor SessionKeyImportService: SessionKeyImportServiceProtocol {
     }
 
     func availableBrowsers() async -> [SessionImportBrowser] {
+        // Browsers macOS blocks stay listed: choosing one explains how to grant access,
+        // where hiding it left people wondering why Chrome was missing.
         browserImportOrder
-            .filter { !cookieReader.stores(for: $0).isEmpty }
+            .filter { !cookieReader.stores(for: $0).isEmpty || cookieReader.isBlockedByPrivacyProtection($0) }
             .map { SessionImportBrowser(id: $0.rawValue, displayName: $0.importDisplayName) }
     }
 
@@ -49,6 +106,9 @@ actor SessionKeyImportService: SessionKeyImportServiceProtocol {
 
         let stores = cookieReader.stores(for: browser)
         guard !stores.isEmpty else {
+            if cookieReader.isBlockedByPrivacyProtection(browser) {
+                throw SessionKeyImportError.fullDiskAccessRequired(browser.importDisplayName)
+            }
             throw SessionKeyImportError.noSessionKeyFoundInBrowser(browser.importDisplayName)
         }
 

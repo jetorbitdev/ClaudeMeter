@@ -74,4 +74,38 @@ final class SessionKeyImportServiceTests: XCTestCase {
             "Claude rejected the session found in Google Chrome (Work). Sign in to claude.ai again in that browser, then retry."
         )
     }
+
+    func test_fullDiskAccessError_explainsHowToUnblockBrowser() {
+        let error = SessionKeyImportError.fullDiskAccessRequired("Google Chrome")
+
+        XCTAssertEqual(
+            error.errorDescription,
+            "macOS is blocking access to Google Chrome data. Turn on ClaudeMeter in Full Disk Access, reopen ClaudeMeter, then retry."
+        )
+        XCTAssertTrue(error.offersFullDiskAccessSettings)
+    }
+
+    func test_isBlocked_detectsFolderThatExistsButCannotBeListed() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ClaudeMeterTests-\(UUID().uuidString)", isDirectory: true)
+        let blocked = root.appendingPathComponent("Chrome", isDirectory: true)
+        try FileManager.default.createDirectory(at: blocked, withIntermediateDirectories: true)
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: blocked.path)
+        defer {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: blocked.path)
+            try? FileManager.default.removeItem(at: root)
+        }
+
+        XCTAssertTrue(BrowserDataProtection.isBlocked(blocked))
+        XCTAssertFalse(BrowserDataProtection.isBlocked(root))
+        XCTAssertFalse(BrowserDataProtection.isBlocked(root.appendingPathComponent("Missing")))
+    }
+
+    func test_isPermissionError_followsUnderlyingPOSIXError() {
+        let posix = NSError(domain: NSPOSIXErrorDomain, code: Int(EPERM))
+        let wrapped = NSError(domain: NSCocoaErrorDomain, code: NSFileReadUnknownError, userInfo: [NSUnderlyingErrorKey: posix])
+
+        XCTAssertTrue(BrowserDataProtection.isPermissionError(wrapped))
+        XCTAssertFalse(BrowserDataProtection.isPermissionError(NSError(domain: NSCocoaErrorDomain, code: NSFileNoSuchFileError)))
+    }
 }

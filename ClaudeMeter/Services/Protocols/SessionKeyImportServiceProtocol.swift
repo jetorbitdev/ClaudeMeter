@@ -1,6 +1,7 @@
 import Foundation
 
-/// A browser on this Mac that has at least one cookie store ClaudeMeter can read.
+/// A browser on this Mac with cookie stores ClaudeMeter can read, or that macOS blocks until
+/// ClaudeMeter has Full Disk Access.
 struct SessionImportBrowser: Equatable, Hashable, Identifiable, Sendable {
     /// Stable identifier (the SweetCookieKit `Browser` raw value, e.g. `chrome`).
     let id: String
@@ -19,6 +20,8 @@ enum SessionKeyImportError: LocalizedError, Equatable {
     case noSessionKeyFoundInBrowser(String)
     case accessDenied
     case safariAccessDenied
+    /// macOS privacy protection hides the browser's data until ClaudeMeter has Full Disk Access.
+    case fullDiskAccessRequired(String)
     case browserKeychainAccessDenied(String)
     /// Sessions were found but Claude rejected all of them (signed out or expired).
     case expiredBrowserSessions([String])
@@ -32,7 +35,9 @@ enum SessionKeyImportError: LocalizedError, Equatable {
         case .accessDenied:
             return "ClaudeMeter could not access browser cookies. Allow the macOS prompt or paste your session."
         case .safariAccessDenied:
-            return "Safari needs Full Disk Access to import cookies. Use Chrome/Arc/Brave or paste your session."
+            return "Safari needs Full Disk Access to import cookies. Turn on ClaudeMeter in Full Disk Access, or paste your session."
+        case .fullDiskAccessRequired(let browserName):
+            return "macOS is blocking access to \(browserName) data. Turn on ClaudeMeter in Full Disk Access, reopen ClaudeMeter, then retry."
         case .browserKeychainAccessDenied(let browserName):
             return "Allow \(browserName) Safe Storage in Keychain, or paste your session."
         case .expiredBrowserSessions(let sources):
@@ -42,16 +47,19 @@ enum SessionKeyImportError: LocalizedError, Equatable {
     }
 
     var offersFullDiskAccessSettings: Bool {
-        if case .safariAccessDenied = self {
+        switch self {
+        case .safariAccessDenied, .fullDiskAccessRequired:
             return true
+        default:
+            return false
         }
-        return false
     }
 }
 
 /// Protocol for importing Claude session keys from local browser data.
 protocol SessionKeyImportServiceProtocol: Actor {
-    /// Browsers with readable cookie stores, in the order an automatic import tries them.
+    /// Browsers with cookie stores (readable, or blocked until Full Disk Access is granted),
+    /// in the order an automatic import tries them.
     func availableBrowsers() async -> [SessionImportBrowser]
 
     /// All distinct Claude session keys stored by one browser, most recently issued first.

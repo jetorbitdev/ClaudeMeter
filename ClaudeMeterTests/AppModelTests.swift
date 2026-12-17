@@ -387,6 +387,21 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(error, .browserKeychainAccessDenied("Google Chrome"))
     }
 
+    func test_importFailure_prefersFullDiskAccessForBlockedBrowser() {
+        let error = AppModel.importFailure(
+            requestedBrowser: nil,
+            rejectedSources: [],
+            lookupErrors: [
+                .safariAccessDenied,
+                .browserKeychainAccessDenied("Arc"),
+                .fullDiskAccessRequired("Google Chrome"),
+            ]
+        )
+
+        XCTAssertEqual(error, .fullDiskAccessRequired("Google Chrome"))
+        XCTAssertTrue(error.offersFullDiskAccessSettings)
+    }
+
     func test_refreshImportableBrowsers_listsBrowsersFromImportService() async {
         let chrome = SessionImportBrowser(id: "chrome", displayName: "Google Chrome")
         let importService = SessionKeyImportServiceStub(browsers: [chrome], resultsByBrowserID: [:])

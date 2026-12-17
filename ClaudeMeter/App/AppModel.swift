@@ -212,6 +212,10 @@ final class AppModel {
         if !rejectedSources.isEmpty {
             return .expiredBrowserSessions(rejectedSources)
         }
+        // Full Disk Access first: it is the one fix that unblocks Chrome, Edge, Brave and Firefox.
+        for error in lookupErrors {
+            if case .fullDiskAccessRequired = error { return error }
+        }
         for error in lookupErrors {
             if case .browserKeychainAccessDenied = error { return error }
         }
