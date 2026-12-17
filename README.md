@@ -83,7 +83,9 @@ The app is signed and notarized by Apple, so it will open without any security w
 
 ClaudeMeter can import your existing Claude session from local browser cookies. Sign in to [claude.ai](https://claude.ai) in a supported browser, then choose **Import from Browser** in the setup wizard or Settings.
 
-Chrome, Arc, Brave, Edge, and other Chromium browsers may ask for browser Safe Storage Keychain access so ClaudeMeter can decrypt cookies. Safari cookies are protected by macOS and may require Full Disk Access.
+By default ClaudeMeter searches every browser and every profile, checks each session it finds with Claude, and saves the first one that works. To import from one browser only, such as Google Chrome, pick it from the **Import from** menu in the setup wizard, or from the arrow next to **Import from Browser** in Settings. If no browser holds a session, ClaudeMeter also checks the Claude desktop app.
+
+Chrome, Arc, Brave, Edge, and other Chromium browsers may ask for browser Safe Storage Keychain access so ClaudeMeter can decrypt cookies. For Google Chrome, click **Always Allow** on the "Chrome Safe Storage" prompt so later imports do not ask again. If the import says Claude rejected the session it found, open claude.ai in that browser, sign in again, and retry. Safari cookies are protected by macOS and may require Full Disk Access.
 
 If browser import is unavailable, paste your session manually. ClaudeMeter accepts either a raw `sk-ant-...` session key or a Cookie header containing `sessionKey=...`.
 

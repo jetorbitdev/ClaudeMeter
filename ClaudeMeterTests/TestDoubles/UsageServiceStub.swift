@@ -12,15 +12,19 @@ actor UsageServiceStub: UsageServiceProtocol {
     let fetchUsageResult: Result<UsageData, Error>
     let isSessionKeyValid: Bool
     let organizations: [Organization]
+    /// When set, only these key values validate; otherwise `isSessionKeyValid` applies to every key.
+    let validSessionKeyValues: Set<String>?
 
     init(
         fetchUsageResult: Result<UsageData, Error>,
         organizations: [Organization] = [],
-        isSessionKeyValid: Bool = true
+        isSessionKeyValid: Bool = true,
+        validSessionKeyValues: Set<String>? = nil
     ) {
         self.fetchUsageResult = fetchUsageResult
         self.organizations = organizations
         self.isSessionKeyValid = isSessionKeyValid
+        self.validSessionKeyValues = validSessionKeyValues
     }
 
     func fetchUsage(forceRefresh: Bool) async throws -> UsageData {
@@ -41,6 +45,6 @@ actor UsageServiceStub: UsageServiceProtocol {
     }
 
     func validateSessionKey(_ sessionKey: SessionKey) async throws -> Bool {
-        isSessionKeyValid
+        validSessionKeyValues?.contains(sessionKey.value) ?? isSessionKeyValid
     }
 }

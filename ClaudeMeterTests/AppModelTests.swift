@@ -276,13 +276,146 @@ final class AppModelTests: XCTestCase {
 
         do {
             _ = try await appModel.importAndSaveSessionKey()
-            XCTFail("Expected invalidImportedSessionKey to be thrown")
-        } catch SessionKeyImportError.invalidImportedSessionKey {
+            XCTFail("Expected expiredBrowserSessions to be thrown")
+        } catch let error as SessionKeyImportError {
+            XCTAssertEqual(error, .expiredBrowserSessions(["Chrome Default"]))
             XCTAssertFalse(appModel.isSetupComplete)
             XCTAssertNil(appModel.usageData)
         } catch {
             XCTFail("Unexpected error: \(error)")
         }
+    }
+
+    func test_importingSessionKey_skipsRejectedSessionAndUsesChromeSession() async throws {
+        let expectedUsage = makeUsageData(percentage: TestConstants.sessionPercentage)
+        let staleKey = "sk-ant-stale-safari-session"
+        let usageService = UsageServiceStub(
+            fetchUsageResult: .success(expectedUsage),
+            organizations: [makeOrganization()],
+            validSessionKeyValues: [TestConstants.sessionKeyValue]
+        )
+        let safari = SessionImportBrowser(id: "safari", displayName: "Safari")
+        let chrome = SessionImportBrowser(id: "chrome", displayName: "Google Chrome")
+        let importService = SessionKeyImportServiceStub(
+            browsers: [safari, chrome],
+            resultsByBrowserID: [
+                safari.id: .success([ImportedSessionKey(value: staleKey, sourceDescription: "Safari")]),
+                chrome.id: .success([
+                    ImportedSessionKey(value: staleKey, sourceDescription: "Google Chrome (Default)"),
+                    ImportedSessionKey(value: TestConstants.sessionKeyValue, sourceDescription: "Google Chrome (Work)"),
+                ]),
+            ]
+        )
+        let keychainRepository = KeychainRepositoryFake()
+        let appModel = makeImportAppModel(
+            usageService: usageService,
+            keychainRepository: keychainRepository,
+            importService: importService
+        )
+
+        let imported = try await appModel.importAndSaveSessionKey()
+        let savedKey = try await keychainRepository.retrieve(account: "default")
+
+        XCTAssertEqual(imported.sourceDescription, "Google Chrome (Work)")
+        XCTAssertEqual(savedKey, TestConstants.sessionKeyValue)
+        XCTAssertTrue(appModel.isSetupComplete)
+    }
+
+    func test_importingSessionKey_whenFirstBrowserUnreadable_stillSearchesChrome() async throws {
+        let usageService = UsageServiceStub(
+            fetchUsageResult: .success(makeUsageData(percentage: TestConstants.sessionPercentage)),
+            organizations: [makeOrganization()]
+        )
+        let safari = SessionImportBrowser(id: "safari", displayName: "Safari")
+        let chrome = SessionImportBrowser(id: "chrome", displayName: "Google Chrome")
+        let importService = SessionKeyImportServiceStub(
+            browsers: [safari, chrome],
+            resultsByBrowserID: [
+                safari.id: .failure(SessionKeyImportError.safariAccessDenied),
+                chrome.id: .success([
+                    ImportedSessionKey(value: TestConstants.sessionKeyValue, sourceDescription: "Google Chrome (Default)"),
+                ]),
+            ]
+        )
+        let appModel = makeImportAppModel(usageService: usageService, importService: importService)
+
+        let imported = try await appModel.importAndSaveSessionKey()
+        let searched = await importService.searchedBrowserIDs
+
+        XCTAssertEqual(imported.sourceDescription, "Google Chrome (Default)")
+        XCTAssertEqual(searched, ["safari", "chrome"])
+    }
+
+    func test_importingSessionKey_fromChosenBrowser_searchesOnlyThatBrowser() async throws {
+        let usageService = UsageServiceStub(
+            fetchUsageResult: .success(makeUsageData(percentage: TestConstants.sessionPercentage)),
+            organizations: [makeOrganization()]
+        )
+        let safari = SessionImportBrowser(id: "safari", displayName: "Safari")
+        let chrome = SessionImportBrowser(id: "chrome", displayName: "Google Chrome")
+        let importService = SessionKeyImportServiceStub(
+            browsers: [safari, chrome],
+            resultsByBrowserID: [
+                safari.id: .success([ImportedSessionKey(value: TestConstants.sessionKeyValue, sourceDescription: "Safari")]),
+            ]
+        )
+        let appModel = makeImportAppModel(usageService: usageService, importService: importService)
+
+        do {
+            _ = try await appModel.importAndSaveSessionKey(from: chrome)
+            XCTFail("Expected noSessionKeyFoundInBrowser to be thrown")
+        } catch let error as SessionKeyImportError {
+            XCTAssertEqual(error, .noSessionKeyFoundInBrowser("Google Chrome"))
+        }
+
+        let searched = await importService.searchedBrowserIDs
+        XCTAssertEqual(searched, ["chrome"])
+        XCTAssertFalse(appModel.isSetupComplete)
+    }
+
+    func test_importFailure_prefersKeychainDenialOverMissingSessions() {
+        let error = AppModel.importFailure(
+            requestedBrowser: nil,
+            rejectedSources: [],
+            lookupErrors: [
+                .safariAccessDenied,
+                .browserKeychainAccessDenied("Google Chrome"),
+                .noSessionKeyFoundInBrowser("Arc"),
+            ]
+        )
+
+        XCTAssertEqual(error, .browserKeychainAccessDenied("Google Chrome"))
+    }
+
+    func test_refreshImportableBrowsers_listsBrowsersFromImportService() async {
+        let chrome = SessionImportBrowser(id: "chrome", displayName: "Google Chrome")
+        let importService = SessionKeyImportServiceStub(browsers: [chrome], resultsByBrowserID: [:])
+        let appModel = makeImportAppModel(
+            usageService: UsageServiceStub(fetchUsageResult: .failure(TestError(message: TestConstants.unexpectedErrorMessage))),
+            importService: importService
+        )
+
+        await appModel.refreshImportableBrowsers()
+
+        XCTAssertEqual(appModel.importableBrowsers, [chrome])
+    }
+
+    private func makeImportAppModel(
+        usageService: UsageServiceStub,
+        keychainRepository: KeychainRepositoryFake = KeychainRepositoryFake(),
+        importService: SessionKeyImportServiceStub
+    ) -> AppModel {
+        AppModel(
+            settingsRepository: SettingsRepositoryFake(),
+            keychainRepository: keychainRepository,
+            usageService: usageService,
+            notificationService: NotificationServiceSpy(),
+            sessionKeyImportService: importService
+        )
+    }
+
+    private func makeOrganization() -> Organization {
+        Organization(id: 1, uuid: TestConstants.organizationUUIDString, name: "Test Org")
     }
 
     func test_userWithValidSessionKeyWithoutOrganization_staysInSetup() async {

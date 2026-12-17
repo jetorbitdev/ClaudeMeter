@@ -5,6 +5,21 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Choose which browser to import from, such as Google Chrome, in the setup wizard and Settings
+- Import from the Claude desktop app when no browser holds a session
+- Show the Chrome profile name (for example "Google Chrome (Work)") after an import
+
+### Fixed
+
+- Detect Google Chrome sessions when another browser, or another Chrome profile, holds a signed-out session: every session found is now checked with Claude before one is saved
+- Keep reading the other Chrome profiles when one profile's cookie database cannot be read
+- Ask for Chrome Safe Storage access once per import, not once per profile, after it is declined
+- Read Chrome cookie databases left in idle WAL mode and skip partitioned cookies, by updating SweetCookieKit to 0.6.1
+
 ## [1.4.0] - 2026-05-19
 
 ### Added
