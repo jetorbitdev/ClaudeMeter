@@ -49,19 +49,14 @@ enum MappingError: LocalizedError {
 /// Extension to map API response to domain model
 extension UsageAPIResponse {
     func toDomain() throws -> UsageData {
-        let iso8601Formatter = ISO8601DateFormatter()
-        iso8601Formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-
         let sessionResetDate = try parseResetDate(
             from: fiveHour.resetsAt,
             field: "fiveHour.resetsAt",
-            formatter: iso8601Formatter,
             fallback: Constants.Pacing.sessionWindow
         )
         let weeklyResetDate = try parseResetDate(
             from: sevenDay.resetsAt,
             field: "sevenDay.resetsAt",
-            formatter: iso8601Formatter,
             fallback: Constants.Pacing.weeklyWindow
         )
 
@@ -70,8 +65,7 @@ extension UsageAPIResponse {
             let sonnetResetDate = try parseResetDate(
                 from: sonnet.resetsAt,
                 field: "sevenDaySonnet.resetsAt",
-                formatter: iso8601Formatter,
-                fallback: Constants.Pacing.weeklyWindow
+                    fallback: Constants.Pacing.weeklyWindow
             )
             return UsageLimit(
                 utilization: sonnet.utilization,
@@ -96,15 +90,29 @@ extension UsageAPIResponse {
     private func parseResetDate(
         from rawValue: String?,
         field: String,
-        formatter: ISO8601DateFormatter,
         fallback: TimeInterval
     ) throws -> Date {
         guard let rawValue else {
             return Date().addingTimeInterval(fallback)
         }
-        guard let date = formatter.date(from: rawValue) else {
+        guard let date = Self.parseISO8601Date(rawValue) else {
             throw MappingError.missingCriticalField(field: field)
         }
         return date
+    }
+
+    /// Parses ISO 8601 timestamps with or without fractional seconds.
+    ///
+    /// Claude has sent both "2026-01-01T00:00:00.000Z" and "2026-01-01T00:00:00Z";
+    /// accepting only one form made every usage refresh fail when the format changed.
+    static func parseISO8601Date(_ rawValue: String) -> Date? {
+        let fractional = ISO8601DateFormatter()
+        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let date = fractional.date(from: rawValue) {
+            return date
+        }
+        let whole = ISO8601DateFormatter()
+        whole.formatOptions = [.withInternetDateTime]
+        return whole.date(from: rawValue)
     }
 }

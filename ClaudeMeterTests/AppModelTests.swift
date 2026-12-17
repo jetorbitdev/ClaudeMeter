@@ -133,6 +133,22 @@ final class AppModelTests: XCTestCase {
         XCTAssertNil(notificationService.lastEvaluatedUsageData)
     }
 
+    func test_refreshingUsage_cancelledRefreshShowsNoError() async {
+        let usageService = UsageServiceStub(fetchUsageResult: .failure(CancellationError()))
+        let appModel = AppModel(
+            settingsRepository: SettingsRepositoryFake(),
+            keychainRepository: KeychainRepositoryFake(),
+            usageService: usageService,
+            notificationService: NotificationServiceSpy()
+        )
+        appModel.isSetupComplete = true
+
+        await appModel.refreshUsage(forceRefresh: true)
+
+        XCTAssertNil(appModel.errorMessage)
+        XCTAssertFalse(appModel.isRefreshing)
+    }
+
     func test_refreshingUsage_hidesUsageWhenSetupIncomplete() async {
         let usageService = UsageServiceStub(fetchUsageResult: .failure(TestError(message: TestConstants.unexpectedErrorMessage)))
         let notificationService = NotificationServiceSpy()

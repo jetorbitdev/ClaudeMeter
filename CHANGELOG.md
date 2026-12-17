@@ -19,6 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Keep reading the other Chrome profiles when one profile's cookie database cannot be read
 - Ask for Chrome Safe Storage access once per import, not once per profile, after it is declined
 - Read Chrome cookie databases left in idle WAL mode and skip partitioned cookies, by updating SweetCookieKit to 0.6.1
+- Show usage again when Claude sends reset times without fractional seconds (for example `2026-01-01T00:00:00Z`), which made every refresh fail with "Server returned invalid response"
+- Stop showing an error when a refresh is cancelled because a newer one started
 - List Google Chrome, Edge, Brave and Firefox in "Import from Browser" when macOS privacy protection hides their data, and explain that ClaudeMeter needs Full Disk Access instead of reporting no session
 
 ## [1.4.0] - 2026-05-19

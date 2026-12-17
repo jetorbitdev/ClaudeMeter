@@ -114,6 +114,8 @@ final class AppModel {
                 usageData: data,
                 settings: settings
             )
+        } catch is CancellationError {
+            // A refresh superseded by a newer one is not a failure worth showing.
         } catch {
             errorMessage = error.localizedDescription
         }
